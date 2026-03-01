@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Focus — Pomodoro Timer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;600&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #0f0d0b;
+    --surface:   #1a1612;
+    --border:    #2e2820;
+    --amber:     #e8a045;
+    --amber-dim: #7a4e1a;
+    --amber-glow:#f0b96a;
+    --green:     #6db88a;
+    --blue:      #6aaed6;
+    --text:      #ede0cc;
+    --text-muted:#7a6a55;
+    --ring-size: 220px;
+    --ring-stroke: 10;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 24px 16px 40px;
+    overflow-x: hidden;
+  }
+
+  /* Ambient background glow */
+  body::before {
+    content: '';
+    position: fixed;
+    top: -40%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 600px;
+    height: 600px;
+    background: radial-gradient(circle, rgba(232,160,69,0.06) 0%, transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+    transition: background 1s ease;
+  }
+  body.mode-break::before {
+    background: radial-gradient(circle, rgba(109,184,138,0.06) 0%, transparent 70%);
+  }
+
+  .widget { position: relative; z-index: 1; width: 100%; max-width: 400px; }
+
+  /* ── Header ── */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 28px;
+  }
+  .logo {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--amber);
+    text-transform: uppercase;
+  }
+  .logo span { color: var(--text-muted); font-weight: 300; }
+
+  /* ── Mode Tabs ── */
+  .mode-tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 4px;
+    margin-bottom: 32px;
+  }
+  .mode-tab {
+    flex: 1;
+    padding: 8px 10px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.25s ease;
+  }
+  .mode-tab.active {
+    background: var(--border);
+    color: var(--amber);
+  }
+  .mode-tab:hover:not(.active) { color: var(--text); }
+
+  /* ── Ring ── */
+  .ring-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-bottom: 28px;
+  }
+  .ring-container {
+    position: relative;
+    width: var(--ring-size);
+    height: var(--ring-size);
+  }
+  .ring-svg {
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+    overflow: visible;
+  }
+  .ring-track {
+    fill: none;
+    stroke: var(--border);
+    stroke-width: var(--ring-stroke);
+  }
+  .ring-progress {
+    fill: none;
+    stroke: var(--amber);
+    stroke-width: var(--ring-stroke);
+    stroke-linecap: round;
+    stroke-dasharray: 628;
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 1s linear, stroke 0.5s ease;
+    filter: drop-shadow(0 0 6px rgba(232,160,69,0.5));
+  }
+  .ring-progress.break-mode { stroke: var(--green); filter: drop-shadow(0 0 6px rgba(109,184,138,0.5)); }
+  .ring-progress.long-break-mode { stroke: var(--blue); filter: drop-shadow(0 0 6px rgba(106,174,214,0.5)); }
+
+  .ring-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .time-display {
+    font-family: 'DM Mono', monospace;
+    font-size: 52px;
+    font-weight: 300;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    line-height: 1;
+    transition: color 0.5s;
+  }
+  .mode-label {
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  /* ── Controls ── */
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .btn {
+    border: none;
+    cursor: pointer;
+    font-family: 'DM Mono', monospace;
+    transition: all 0.2s ease;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .btn-main {
+    width: 64px;
+    height: 64px;
+    background: var(--amber);
+    color: #1a1612;
+    font-size: 22px;
+    box-shadow: 0 0 20px rgba(232,160,69,0.3);
+  }
+  .btn-main:hover { transform: scale(1.07); box-shadow: 0 0 28px rgba(232,160,69,0.5); }
+  .btn-main.break-mode { background: var(--green); box-shadow: 0 0 20px rgba(109,184,138,0.3); }
+  .btn-main.break-mode:hover { box-shadow: 0 0 28px rgba(109,184,138,0.5); }
+  .btn-secondary {
+    width: 44px;
+    height: 44px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 16px;
+  }
+  .btn-secondary:hover { border-color: var(--text-muted); color: var(--text); }
+
+  /* ── Motivational Message ── */
+  .motivation {
+    text-align: center;
+    margin-bottom: 28px;
+    min-height: 40px;
+    padding: 10px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .motivation p {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 15px;
+    font-weight: 300;
+    color: var(--text-muted);
+    font-style: italic;
+    line-height: 1.5;
+    transition: opacity 0.4s ease;
+  }
+
+  /* ── Break Prompt ── */
+  .break-prompt {
+    background: rgba(109,184,138,0.08);
+    border: 1px solid rgba(109,184,138,0.2);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 24px;
+    display: none;
+  }
+  .break-prompt.visible { display: block; }
+  .break-prompt h4 {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--green);
+    margin-bottom: 8px;
+  }
+  .break-prompt p {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 16px;
+    font-weight: 300;
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .stretch-emoji { font-size: 20px; margin-right: 8px; }
+
+  /* ── Analytics ── */
+  .analytics-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .analytics-title {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .analytics-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 28px;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .stat-value {
+    font-size: 26px;
+    font-weight: 300;
+    color: var(--amber);
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+  .stat-label {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  /* ── Session Log ── */
+  .session-log {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 24px;
+  }
+  .log-title {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+  }
+  .log-entries {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 140px;
+    overflow-y: auto;
+  }
+  .log-entries::-webkit-scrollbar { width: 4px; }
+  .log-entries::-webkit-scrollbar-track { background: var(--bg); }
+  .log-entries::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .log-entry {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--text-muted);
+    padding: 4px 0;
+    border-bottom: 1px solid var(--border);
+    opacity: 0;
+    animation: fadeIn 0.4s ease forwards;
+  }
+  .log-entry:last-child { border-bottom: none; }
+  .log-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--amber);
+    flex-shrink: 0;
+  }
+  .log-dot.break { background: var(--green); }
+  .log-time { color: var(--text); }
+  .log-empty { font-size: 11px; color: var(--text-muted); font-style: italic; text-align: center; padding: 8px 0; }
+
+  /* ── Reset ── */
+  .reset-btn {
+    width: 100%;
+    padding: 12px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text-muted);
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .reset-btn:hover { border-color: rgba(232,160,69,0.4); color: var(--amber); }
+
+  /* ── Notification toast ── */
+  .toast {
+    position: fixed;
+    bottom: 32px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: var(--surface);
+    border: 1px solid var(--amber-dim);
+    border-radius: 12px;
+    padding: 14px 22px;
+    font-size: 13px;
+    color: var(--amber-glow);
+    font-family: 'Cormorant Garamond', serif;
+    font-style: italic;
+    transition: transform 0.35s cubic-bezier(0.34,1.56,0.64,1);
+    z-index: 100;
+    text-align: center;
+    max-width: 300px;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* ── Sound toggle ── */
+  .sound-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    color: var(--text-muted);
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .sound-btn:hover { border-color: var(--text-muted); color: var(--text); }
+  .sound-btn.muted { opacity: 0.4; }
+
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+  .pulsing .time-display { animation: pulse 1.5s ease infinite; }
+  @keyframes splashIn { from { opacity:0; transform: scale(0.96); } to { opacity:1; transform: scale(1); } }
+  @keyframes splashOut { from { opacity:1; transform: scale(1); } to { opacity:0; transform: scale(1.03); } }
+
+  /* ── Welcome Splash ── */
+  .splash {
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 999;
+    padding: 32px;
+    animation: splashIn 0.5s ease forwards;
+  }
+  .splash.hiding { animation: splashOut 0.45s ease forwards; }
+  .splash-logo {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--amber);
+    margin-bottom: 40px;
+    opacity: 0.7;
+  }
+  .splash-quote {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 28px;
+    font-weight: 300;
+    font-style: italic;
+    color: var(--text);
+    text-align: center;
+    line-height: 1.5;
+    max-width: 320px;
+    margin-bottom: 12px;
+  }
+  .splash-author {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    margin-bottom: 52px;
+  }
+  .splash-btn {
+    padding: 14px 36px;
+    background: var(--amber);
+    color: #1a1612;
+    border: none;
+    border-radius: 50px;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    box-shadow: 0 0 24px rgba(232,160,69,0.3);
+  }
+  .splash-btn:hover { transform: scale(1.05); box-shadow: 0 0 36px rgba(232,160,69,0.5); }
+  .splash-ornament {
+    font-size: 32px;
+    margin-bottom: 28px;
+    opacity: 0.5;
+  }
+
+  /* ── Theme Switcher ── */
+  .theme-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 22px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+  .theme-label {
+    font-size: 9px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-right: 4px;
+    flex-shrink: 0;
+  }
+  .theme-swatches {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .theme-swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    position: relative;
+  }
+  .theme-swatch:hover { transform: scale(1.2); }
+  .theme-swatch.active { border-color: var(--text); transform: scale(1.15); }
+  .theme-swatch[data-theme="amber"]  { background: #e8a045; }
+  .theme-swatch[data-theme="rose"]   { background: #e06b8b; }
+  .theme-swatch[data-theme="violet"] { background: #9b72e8; }
+  .theme-swatch[data-theme="teal"]   { background: #4cc9b0; }
+  .theme-swatch[data-theme="light"]  { background: #e8dcc8; border-color: #c4b49a; }
+</style>
+</head>
+<body>
+
+<!-- Welcome Splash -->
+<div class="splash" id="splash">
+  <div class="splash-logo">Focus · Pomodoro</div>
+  <div class="splash-ornament">✦</div>
+  <div class="splash-quote" id="splashQuote"></div>
+  <div class="splash-author" id="splashAuthor"></div>
+  <button class="splash-btn" id="splashBtn">Begin My Session</button>
+</div>
+
+<div class="widget">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="logo">Focus<span> / Pomodoro</span></div>
+    <button class="sound-btn" id="soundToggle" title="Toggle sound">🔔</button>
+  </div>
+
+  <!-- Theme Switcher -->
+  <div class="theme-bar">
+    <span class="theme-label">Theme</span>
+    <div class="theme-swatches">
+      <div class="theme-swatch active" data-theme="amber" title="Ember (default)"></div>
+      <div class="theme-swatch" data-theme="rose"   title="Rose"></div>
+      <div class="theme-swatch" data-theme="violet" title="Violet"></div>
+      <div class="theme-swatch" data-theme="teal"   title="Teal"></div>
+      <div class="theme-swatch" data-theme="light"  title="Light"></div>
+    </div>
+  </div>
+
+  <!-- Mode Tabs -->
+  <div class="mode-tabs">
+    <button class="mode-tab active" data-mode="focus" data-minutes="25">Focus · 25m</button>
+    <button class="mode-tab" data-mode="short" data-minutes="5">Break · 5m</button>
+    <button class="mode-tab" data-mode="long" data-minutes="15">Long · 15m</button>
+  </div>
+
+  <!-- Ring -->
+  <div class="ring-wrapper">
+    <div class="ring-container">
+      <svg class="ring-svg" viewBox="0 0 220 220">
+        <circle class="ring-track" cx="110" cy="110" r="100"/>
+        <circle class="ring-progress" id="ringProgress" cx="110" cy="110" r="100"/>
+      </svg>
+      <div class="ring-center" id="ringCenter">
+        <div class="time-display" id="timeDisplay">25:00</div>
+        <div class="mode-label" id="modeLabel">Focus Session</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <button class="btn btn-secondary" id="resetBtn" title="Restart">↺</button>
+    <button class="btn btn-main" id="playBtn" title="Start / Pause">▶</button>
+    <button class="btn btn-secondary" id="skipBtn" title="Skip">⏭</button>
+  </div>
+
+  <!-- Motivation -->
+  <div class="motivation">
+    <p id="motivationText">Start a session to begin your flow state.</p>
+  </div>
+
+  <!-- Break prompt (shows during breaks) -->
+  <div class="break-prompt" id="breakPrompt">
+    <h4>✦ Stretch Prompt</h4>
+    <p id="stretchText"></p>
+  </div>
+
+  <!-- Analytics -->
+  <div class="analytics-header">
+    <span class="analytics-title">Today's Stats</span>
+  </div>
+  <div class="analytics-grid">
+    <div class="stat-card">
+      <div class="stat-value" id="statSessions">0</div>
+      <div class="stat-label">Sessions Done</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="statMinutes">0</div>
+      <div class="stat-label">Focus Minutes</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="statStreak">0</div>
+      <div class="stat-label">Current Streak</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="statBreaks">0</div>
+      <div class="stat-label">Breaks Taken</div>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <div class="session-log">
+    <div class="log-title">Session Log</div>
+    <div class="log-entries" id="logEntries">
+      <div class="log-empty">No sessions yet today.</div>
+    </div>
+  </div>
+
+  <!-- Reset stats -->
+  <button class="reset-btn" id="resetStatsBtn">Reset Today's Stats</button>
+
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ─── Splash Quotes (shown fresh every open) ──────────────────────────────────
+const splashQuotes = [
+  { q: "The secret of getting ahead is getting started.", a: "Mark Twain" },
+  { q: "You don't have to be great to start, but you have to start to be great.", a: "Zig Ziglar" },
+  { q: "Done is better than perfect.", a: "Sheryl Sandberg" },
+  { q: "The present moment is the only moment available to us.", a: "Thich Nhat Hanh" },
+  { q: "Focus on being productive instead of busy.", a: "Tim Ferriss" },
+  { q: "It's not about having time. It's about making time.", a: "Unknown" },
+  { q: "What you do today can improve all your tomorrows.", a: "Ralph Marston" },
+  { q: "Your brain is for having ideas, not holding them.", a: "David Allen" },
+  { q: "The ability to focus is a superpower.", a: "Cal Newport" },
+  { q: "Small steps every day lead to giant leaps over time.", a: "Unknown" },
+  { q: "You are always one decision away from a completely different life.", a: "Unknown" },
+  { q: "Clarity comes from action, not thought.", a: "Marie Forleo" },
+];
+
+// ─── Themes ──────────────────────────────────────────────────────────────────
+const THEMES = {
+  amber: {
+    '--bg':'#0f0d0b','--surface':'#1a1612','--border':'#2e2820',
+    '--amber':'#e8a045','--amber-dim':'#7a4e1a','--amber-glow':'#f0b96a',
+    '--green':'#6db88a','--blue':'#6aaed6','--text':'#ede0cc','--text-muted':'#7a6a55',
+  },
+  rose: {
+    '--bg':'#0e0b0d','--surface':'#1c1118','--border':'#30202a',
+    '--amber':'#e06b8b','--amber-dim':'#7a2040','--amber-glow':'#f08baa',
+    '--green':'#d48ab4','--blue':'#a87bcf','--text':'#f0dce6','--text-muted':'#7a5566',
+  },
+  violet: {
+    '--bg':'#0b0b10','--surface':'#141220','--border':'#25224a',
+    '--amber':'#9b72e8','--amber-dim':'#3d2880','--amber-glow':'#b99df5',
+    '--green':'#72b8e8','--blue':'#e872c8','--text':'#e0daf5','--text-muted':'#6a6490',
+  },
+  teal: {
+    '--bg':'#090e0d','--surface':'#0f1e1c','--border':'#1a3330',
+    '--amber':'#4cc9b0','--amber-dim':'#1a6055','--amber-glow':'#72e8d0',
+    '--green':'#72c8e8','--blue':'#c8e872','--text':'#d8f0ec','--text-muted':'#4a7570',
+  },
+  light: {
+    '--bg':'#f5f0e8','--surface':'#ede6d8','--border':'#d4c8b0',
+    '--amber':'#b87028','--amber-dim':'#d4a870','--amber-glow':'#c88038',
+    '--green':'#3d8a60','--blue':'#3870a8','--text':'#2a2018','--text-muted':'#8a7a60',
+  },
+};
+
+// ─── State ───────────────────────────────────────────────────────────────────
+const MODES = {
+  focus: { label: 'Focus Session', minutes: 25, ringClass: '' },
+  short: { label: 'Short Break',   minutes: 5,  ringClass: 'break-mode' },
+  long:  { label: 'Long Break',    minutes: 15, ringClass: 'long-break-mode' },
+};
+const CIRCUMFERENCE = 2 * Math.PI * 100; // ~628.3
+
+let currentMode = 'focus';
+let totalSeconds = 25 * 60;
+let remainingSeconds = totalSeconds;
+let isRunning = false;
+let timerInterval = null;
+let soundEnabled = true;
+let audioCtx = null;
+
+// Loaded from localStorage
+let stats = JSON.parse(localStorage.getItem('pomodoro_stats') || 'null') || {
+  date: today(),
+  sessions: 0,
+  focusMinutes: 0,
+  streak: 0,
+  breaks: 0,
+  log: []
+};
+// Reset if new day
+if (stats.date !== today()) {
+  stats = { date: today(), sessions: 0, focusMinutes: 0, streak: 0, breaks: 0, log: [] };
+  saveStats();
+}
+
+// ─── Messages ────────────────────────────────────────────────────────────────
+const focusMessages = [
+  "Your brain works best in short, intense bursts.", "One task. One window. All yours.",
+  "Progress, not perfection. Keep going.", "You don't need motivation — just momentum.",
+  "The hardest part is starting. You already did.", "Close the tabs. Open your mind.",
+  "Distraction is a habit. Focus is a skill.", "This moment is enough.",
+  "Small steps compound into big leaps.", "You are more capable than your doubts.",
+];
+const breakMessages = [
+  "Rest is part of the work.", "You earned this pause.", 
+  "Let your mind wander — it's recharging.", "Breathe. You're doing great.",
+  "A rested brain is a powerful brain.", "Step away. Come back stronger.",
+];
+const stretchPrompts = [
+  "🧘 Roll your shoulders backwards 5 times, then forwards.",
+  "👀 Look at something 20 feet away for 20 seconds. Eye rest!",
+  "🤸 Stand up and do 10 gentle neck rolls — slow and easy.",
+  "💧 Drink a glass of water. Hydration = focus fuel.",
+  "🙆 Reach your arms overhead and stretch for 10 seconds.",
+  "🚶 Walk to a different room and back. Reset your space.",
+  "✋ Shake out your hands and wrists for 30 seconds.",
+  "🫁 Take 3 deep belly breaths — in for 4, out for 6.",
+  "🦵 Stand and do 10 slow calf raises. Blood flow boost!",
+  "😌 Close your eyes and do nothing for 30 seconds.",
+];
+
+// ─── DOM ─────────────────────────────────────────────────────────────────────
+const timeDisplay   = document.getElementById('timeDisplay');
+const modeLabel     = document.getElementById('modeLabel');
+const ringProgress  = document.getElementById('ringProgress');
+const ringCenter    = document.getElementById('ringCenter');
+const playBtn       = document.getElementById('playBtn');
+const resetBtn      = document.getElementById('resetBtn');
+const skipBtn       = document.getElementById('skipBtn');
+const soundToggle   = document.getElementById('soundToggle');
+const motivationEl  = document.getElementById('motivationText');
+const breakPromptEl = document.getElementById('breakPrompt');
+const stretchTextEl = document.getElementById('stretchText');
+const statSessions  = document.getElementById('statSessions');
+const statMinutes   = document.getElementById('statMinutes');
+const statStreak    = document.getElementById('statStreak');
+const statBreaks    = document.getElementById('statBreaks');
+const logEntries    = document.getElementById('logEntries');
+const resetStatsBtn = document.getElementById('resetStatsBtn');
+const toastEl       = document.getElementById('toast');
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+function pad(n) { return String(n).padStart(2, '0'); }
+function formatTime(s) { return `${pad(Math.floor(s/60))}:${pad(s%60)}`; }
+function saveStats() { localStorage.setItem('pomodoro_stats', JSON.stringify(stats)); }
+function rand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+function updateRing() {
+  const pct = remainingSeconds / totalSeconds;
+  const offset = CIRCUMFERENCE * (1 - pct);
+  ringProgress.style.strokeDashoffset = offset;
+}
+
+function updateDisplay() {
+  timeDisplay.textContent = formatTime(remainingSeconds);
+  document.title = `${formatTime(remainingSeconds)} — Focus`;
+}
+
+function setMode(mode) {
+  currentMode = mode;
+  const m = MODES[mode];
+  totalSeconds = m.minutes * 60;
+  remainingSeconds = totalSeconds;
+  modeLabel.textContent = m.label;
+
+  // Ring color
+  ringProgress.className = 'ring-progress ' + (m.ringClass || '');
+
+  // Play button color
+  playBtn.className = 'btn btn-main ' + (m.ringClass || '');
+
+  // Body glow
+  document.body.className = mode !== 'focus' ? 'mode-break' : '';
+
+  // Tabs
+  document.querySelectorAll('.mode-tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.mode === mode);
+  });
+
+  // Break prompt
+  if (mode !== 'focus') {
+    stretchTextEl.textContent = rand(stretchPrompts);
+    breakPromptEl.classList.add('visible');
+    setMotivation(rand(breakMessages));
+  } else {
+    breakPromptEl.classList.remove('visible');
+    setMotivation(rand(focusMessages));
+  }
+
+  updateDisplay();
+  updateRing();
+  pause();
+  playBtn.textContent = '▶';
+}
+
+function setMotivation(text) {
+  motivationEl.style.opacity = '0';
+  setTimeout(() => { motivationEl.textContent = text; motivationEl.style.opacity = '1'; }, 200);
+}
+
+function play() {
+  isRunning = true;
+  playBtn.textContent = '⏸';
+  ringCenter.classList.remove('pulsing');
+  if (currentMode === 'focus') setMotivation(rand(focusMessages));
+  timerInterval = setInterval(tick, 1000);
+}
+
+function pause() {
+  isRunning = false;
+  clearInterval(timerInterval);
+  playBtn.textContent = '▶';
+}
+
+function tick() {
+  if (remainingSeconds <= 0) {
+    completeSession();
+    return;
+  }
+  remainingSeconds--;
+  updateDisplay();
+  updateRing();
+
+  // Motivational nudge at halfway
+  if (remainingSeconds === Math.floor(totalSeconds / 2) && currentMode === 'focus') {
+    setMotivation(rand(focusMessages));
+  }
+}
+
+function completeSession() {
+  pause();
+  ringCenter.classList.add('pulsing');
+
+  if (currentMode === 'focus') {
+    stats.sessions++;
+    stats.focusMinutes += MODES.focus.minutes;
+    stats.streak++;
+    addLog('focus', `${MODES.focus.minutes}min focus`);
+    saveStats();
+    updateStatsUI();
+    playSound('complete');
+    showToast('🎉 Session complete! Take a well-earned break.');
+    setTimeout(() => setMode('short'), 1800);
+  } else {
+    stats.breaks++;
+    addLog('break', currentMode === 'long' ? 'Long break' : 'Short break');
+    saveStats();
+    updateStatsUI();
+    playSound('break-end');
+    showToast('⚡ Break over — ready to focus again?');
+    setTimeout(() => setMode('focus'), 1800);
+  }
+}
+
+function addLog(type, label) {
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  stats.log.unshift({ type, label, time });
+  if (stats.log.length > 20) stats.log.pop();
+  renderLog();
+}
+
+function renderLog() {
+  if (stats.log.length === 0) {
+    logEntries.innerHTML = '<div class="log-empty">No sessions yet today.</div>';
+    return;
+  }
+  logEntries.innerHTML = stats.log.map(e => `
+    <div class="log-entry">
+      <span class="log-dot ${e.type}"></span>
+      <span class="log-time">${e.time}</span>
+      <span>${e.label}</span>
+    </div>
+  `).join('');
+}
+
+function updateStatsUI() {
+  statSessions.textContent = stats.sessions;
+  statMinutes.textContent  = stats.focusMinutes;
+  statStreak.textContent   = stats.streak;
+  statBreaks.textContent   = stats.breaks;
+}
+
+// ─── Sound via Web Audio API (no external files) ─────────────────────────────
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+function playSound(type) {
+  if (!soundEnabled) return;
+  try {
+    const ctx = getAudioCtx();
+    if (type === 'complete') {
+      // Three ascending tones
+      [523, 659, 784].forEach((freq, i) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.connect(g); g.connect(ctx.destination);
+        o.type = 'sine';
+        o.frequency.value = freq;
+        g.gain.setValueAtTime(0, ctx.currentTime + i * 0.18);
+        g.gain.linearRampToValueAtTime(0.25, ctx.currentTime + i * 0.18 + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.18 + 0.45);
+        o.start(ctx.currentTime + i * 0.18);
+        o.stop(ctx.currentTime + i * 0.18 + 0.5);
+      });
+    } else if (type === 'break-end') {
+      [392, 330, 262].forEach((freq, i) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.connect(g); g.connect(ctx.destination);
+        o.type = 'sine';
+        o.frequency.value = freq;
+        g.gain.setValueAtTime(0, ctx.currentTime + i * 0.2);
+        g.gain.linearRampToValueAtTime(0.2, ctx.currentTime + i * 0.2 + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.2 + 0.4);
+        o.start(ctx.currentTime + i * 0.2);
+        o.stop(ctx.currentTime + i * 0.2 + 0.5);
+      });
+    } else if (type === 'tick') {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = 800; o.type = 'sine';
+      g.gain.setValueAtTime(0.1, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+      o.start(ctx.currentTime); o.stop(ctx.currentTime + 0.1);
+    }
+  } catch(e) {}
+}
+
+// ─── Toast ───────────────────────────────────────────────────────────────────
+let toastTimeout;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => toastEl.classList.remove('show'), 3500);
+}
+
+// ─── Event Listeners ─────────────────────────────────────────────────────────
+playBtn.addEventListener('click', () => {
+  if (isRunning) { pause(); } else { play(); }
+});
+resetBtn.addEventListener('click', () => {
+  pause();
+  remainingSeconds = totalSeconds;
+  updateDisplay();
+  updateRing();
+  ringCenter.classList.remove('pulsing');
+  playBtn.textContent = '▶';
+});
+skipBtn.addEventListener('click', () => {
+  pause();
+  const next = currentMode === 'focus'
+    ? (stats.sessions % 4 === 3 ? 'long' : 'short')
+    : 'focus';
+  setMode(next);
+});
+soundToggle.addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  soundToggle.textContent = soundEnabled ? '🔔' : '🔕';
+  soundToggle.classList.toggle('muted', !soundEnabled);
+});
+document.querySelectorAll('.mode-tab').forEach(tab => {
+  tab.addEventListener('click', () => setMode(tab.dataset.mode));
+});
+resetStatsBtn.addEventListener('click', () => {
+  if (confirm('Reset all of today\'s stats?')) {
+    stats = { date: today(), sessions: 0, focusMinutes: 0, streak: 0, breaks: 0, log: [] };
+    saveStats();
+    updateStatsUI();
+    renderLog();
+    showToast('Stats cleared. Fresh start!');
+  }
+});
+
+// ─── Theme ───────────────────────────────────────────────────────────────────
+function applyTheme(name) {
+  const t = THEMES[name];
+  if (!t) return;
+  const root = document.documentElement;
+  Object.entries(t).forEach(([k, v]) => root.style.setProperty(k, v));
+  document.querySelectorAll('.theme-swatch').forEach(s => {
+    s.classList.toggle('active', s.dataset.theme === name);
+  });
+  localStorage.setItem('pomodoro_theme', name);
+  // Sync splash button color for light theme (only if splash still exists)
+  const splashBtn = document.querySelector('.splash-btn');
+  if (splashBtn) {
+    splashBtn.style.color = name === 'light' ? '#f5f0e8' : '#1a1612';
+  }
+}
+document.querySelectorAll('.theme-swatch').forEach(s => {
+  s.addEventListener('click', () => applyTheme(s.dataset.theme));
+});
+const savedTheme = localStorage.getItem('pomodoro_theme') || 'amber';
+applyTheme(savedTheme);
+
+// ─── Splash ──────────────────────────────────────────────────────────────────
+const splashEntry = splashQuotes[Math.floor(Math.random() * splashQuotes.length)];
+document.getElementById('splashQuote').textContent = `"${splashEntry.q}"`;
+document.getElementById('splashAuthor').textContent = `— ${splashEntry.a}`;
+document.getElementById('splashBtn').addEventListener('click', () => {
+  const splash = document.getElementById('splash');
+  splash.classList.add('hiding');
+  setTimeout(() => splash.remove(), 450);
+});
+
+// ─── Init ────────────────────────────────────────────────────────────────────
+updateStatsUI();
+renderLog();
+updateRing();
+setMotivation('Start a session to begin your flow state.');
+// Initialize ring dasharray
+ringProgress.style.strokeDasharray = CIRCUMFERENCE;
+ringProgress.style.strokeDashoffset = 0;
+</script>
+</body>
+</html>
